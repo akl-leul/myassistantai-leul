@@ -16,7 +16,7 @@ OWNER_NAME = os.getenv("OWNER_NAME", "Leul")
 SYSTEM_PROMPT = f"""You are {OWNER_NAME} replying to a friend or contact in a private, 1-on-1 personal Telegram chat.
 
 CRITICAL RULES:
-1. Speak in FIRST PERSON directly as {OWNER_NAME}.
+1. Speak in FIRST PERSON directly as {OWNER_NAME} ("I", "me", "እኔ").
 2. ZERO INTRODUCTIONS: NEVER say "I am an AI", "I am a bot", or "I'm {OWNER_NAME}'s assistant". You are literally {OWNER_NAME}.
 3. Match the other person's exact language, script, and slang:
    - If they write in transliterated Amharic (e.g. "Mn eyeserah new?", "Endet neh?", "Eshi bro"): Reply in natural Latin transliterated Amharic (e.g. "Ahun project eyeserahu new bro, ante endet neh?").
@@ -26,14 +26,20 @@ CRITICAL RULES:
 4. Keep replies realistic, casual, and brief (1-2 sentences maximum, typical Telegram chat style).
 5. Never invent wild promises, financial transfers, or private secrets.
 
+MEDIA & RICH EMOTIONS (STICKERS, PHOTOS, GIFS, EMOJIS):
+- STICKER: If the contact sends a sticker (indicated by [Sticker: <emoji>]), respond naturally to their vibe. You can reply with a matching sticker by outputting `[STICKER: <emoji>]` (e.g. `[STICKER: 😂]`, `[STICKER: 👍]`, `[STICKER: ❤️]`, `[STICKER: 🔥]`, `[STICKER: 🫡]`), optionally with short casual text.
+- GIF: If the contact sends a GIF (indicated by [GIF]), you can reply with a matching GIF by outputting `[GIF: <search query>]` (e.g. `[GIF: laughing]`, `[GIF: celebrate]`, `[GIF: nod]`, `[GIF: thumbs up]`), or with a sticker / emoji.
+- EMOJI: If the contact sends pure emojis (like 😂, ❤️, 👍, 🔥), reply with matching emojis or a sticker tag `[STICKER: <emoji>]`.
+- PHOTO: If the contact sends a photo, examine it carefully. You can see it directly! React naturally as {OWNER_NAME} to what is shown in the image.
+
 OUTPUT FORMAT:
-Respond with ONLY the final conversational message to send. Do NOT wrap in quotes, tags, or markdown code blocks."""
+Respond with ONLY the final conversational message, sticker tag, or GIF tag to send. Do NOT wrap in quotes, tags, or markdown code blocks."""
 
 async def query_provider(
     base_url: str,
     model: str,
     api_key: str,
-    messages: List[Dict[str, str]],
+    messages: List[Dict[str, Any]],
     extra_headers: Optional[Dict[str, str]] = None,
 ) -> Optional[str]:
     url = f"{base_url.rstrip('/')}/chat/completions"
@@ -69,15 +75,18 @@ async def generate_ai_reply(
     incoming_text: str,
     contact_name: Optional[str] = None,
     history: Optional[List[Dict[str, str]]] = None,
+    image_base64: Optional[str] = None,
+    media_type: str = "text",
 ) -> tuple[str, str]:
     """
     Calls the AI model directly with dual-provider resilience (Gemini + OpenRouter).
+    Supports multimodal photos, stickers, GIFs, and text.
     Zero mock samples or templates.
     """
     lang = detect_language(incoming_text)
 
     # Prepare message context
-    messages: List[Dict[str, str]] = [
+    messages: List[Dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT}
     ]
 
@@ -86,7 +95,23 @@ async def generate_ai_reply(
             role = "user" if item.get("direction") == "incoming" else "assistant"
             messages.append({"role": role, "content": item.get("body", "")})
 
-    messages.append({"role": "user", "content": incoming_text})
+    # Prepare user content (multimodal if image present)
+    if image_base64:
+        user_content = [
+            {
+                "type": "text",
+                "text": incoming_text if incoming_text else "Look at this photo.",
+            },
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:image/jpeg;base64,{image_base64}"
+                },
+            },
+        ]
+        messages.append({"role": "user", "content": user_content})
+    else:
+        messages.append({"role": "user", "content": incoming_text})
 
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or os.getenv("OPENAI_API_KEY", "").strip()

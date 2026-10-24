@@ -16,6 +16,20 @@ import {
   supabaseGetRecentConversationHistory,
   supabaseCreateIncomingMessage,
   supabaseCreateAuditLog,
+  supabaseGetConversations,
+  supabaseGetConversationById,
+  supabaseGetMessages,
+  supabaseGetDraftById,
+  supabaseGetPendingApprovalDrafts,
+  supabaseCreateAiDraft,
+  supabaseUpdateDraftContent,
+  supabaseApproveDraft,
+  supabaseMarkDraftSent,
+  supabaseMarkDraftFailed,
+  supabaseRejectDraft,
+  supabaseGetAuditLogs,
+  supabaseGetDashboardStats,
+  supabaseCreateOutgoingMessage,
 } from "./supabase-repository";
 import type {
   AssistantSettings,
@@ -431,6 +445,9 @@ export async function verifyAndConsumeRegistrationToken(
 
 // Conversations
 export async function getConversations(): Promise<(Conversation & { contact_name: string; contact_username: string | null; unread_count: number; pending_draft_count: number })[]> {
+  const sb = await supabaseGetConversations();
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute(`
@@ -454,6 +471,9 @@ export async function getConversations(): Promise<(Conversation & { contact_name
 }
 
 export async function getConversationById(id: string): Promise<Conversation | null> {
+  const sb = await supabaseGetConversationById(id);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -499,6 +519,9 @@ export async function getOrCreateConversation(
 
 // Messages & Drafts
 export async function getMessages(conversationId: string): Promise<Message[]> {
+  const sb = await supabaseGetMessages(conversationId);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -532,6 +555,9 @@ export async function getPendingApprovalDrafts(): Promise<
     incoming_message_body?: string;
   })[]
 > {
+  const sb = await supabaseGetPendingApprovalDrafts();
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute(`
@@ -563,6 +589,9 @@ export async function getPendingApprovalDrafts(): Promise<
 }
 
 export async function getDraftById(id: string): Promise<Message | null> {
+  const sb = await supabaseGetDraftById(id);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -632,6 +661,18 @@ export async function createAiDraft(data: {
   body: string;
   detectedLanguage?: string;
 }): Promise<Message> {
+  const sb = await supabaseCreateAiDraft(data);
+  if (sb) {
+    await createAuditLog({
+      actor_type: "ai",
+      action: "generated_draft",
+      target_type: "messages",
+      target_id: sb.id,
+      metadata: JSON.stringify({ length: data.body.length, language: data.detectedLanguage }),
+    });
+    return sb;
+  }
+
   await initDb();
   const db = getDbClient();
   const id = `draft_${crypto.randomUUID()}`;
@@ -658,6 +699,18 @@ export async function createAiDraft(data: {
 }
 
 export async function updateDraftContent(id: string, newBody: string): Promise<Message> {
+  const sb = await supabaseUpdateDraftContent(id, newBody);
+  if (sb) {
+    await createAuditLog({
+      actor_type: "owner",
+      action: "edited_draft",
+      target_type: "messages",
+      target_id: id,
+      metadata: JSON.stringify({ length: newBody.length }),
+    });
+    return sb;
+  }
+
   await initDb();
   const db = getDbClient();
   const current = await getDraftById(id);
@@ -687,6 +740,18 @@ export async function updateDraftContent(id: string, newBody: string): Promise<M
 }
 
 export async function approveDraft(id: string, approvedBy = "owner"): Promise<Message> {
+  const sb = await supabaseApproveDraft(id, approvedBy);
+  if (sb) {
+    await createAuditLog({
+      actor_type: "owner",
+      action: "approved_draft",
+      target_type: "messages",
+      target_id: id,
+      metadata: JSON.stringify({ approved_by: approvedBy }),
+    });
+    return sb;
+  }
+
   await initDb();
   const db = getDbClient();
   const current = await getDraftById(id);
@@ -718,6 +783,18 @@ export async function approveDraft(id: string, approvedBy = "owner"): Promise<Me
 }
 
 export async function markDraftSent(id: string, telegramMessageId: string): Promise<Message> {
+  const sb = await supabaseMarkDraftSent(id, telegramMessageId);
+  if (sb) {
+    await createAuditLog({
+      actor_type: "telegram",
+      action: "message_sent_to_telegram",
+      target_type: "messages",
+      target_id: id,
+      metadata: JSON.stringify({ telegram_message_id: telegramMessageId }),
+    });
+    return sb;
+  }
+
   await initDb();
   const db = getDbClient();
   const now = new Date().toISOString();
@@ -749,6 +826,18 @@ export async function markDraftSent(id: string, telegramMessageId: string): Prom
 }
 
 export async function markDraftFailed(id: string, error: string): Promise<Message> {
+  const sb = await supabaseMarkDraftFailed(id);
+  if (sb) {
+    await createAuditLog({
+      actor_type: "system",
+      action: "send_failed",
+      target_type: "messages",
+      target_id: id,
+      metadata: JSON.stringify({ error }),
+    });
+    return sb;
+  }
+
   await initDb();
   const db = getDbClient();
   const now = new Date().toISOString();
@@ -770,6 +859,18 @@ export async function markDraftFailed(id: string, error: string): Promise<Messag
 }
 
 export async function rejectDraft(id: string): Promise<Message> {
+  const sb = await supabaseRejectDraft(id);
+  if (sb) {
+    await createAuditLog({
+      actor_type: "owner",
+      action: "rejected_draft",
+      target_type: "messages",
+      target_id: id,
+      metadata: JSON.stringify({ status: "rejected" }),
+    });
+    return sb;
+  }
+
   await initDb();
   const db = getDbClient();
   const now = new Date().toISOString();
@@ -834,6 +935,9 @@ export async function createAuditLog(data: {
 }
 
 export async function getAuditLogs(limit = 50): Promise<AuditLog[]> {
+  const sb = await supabaseGetAuditLogs(limit);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -845,6 +949,9 @@ export async function getAuditLogs(limit = 50): Promise<AuditLog[]> {
 
 // Dashboard statistics
 export async function getDashboardStats() {
+  const sb = await supabaseGetDashboardStats();
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
 
@@ -870,4 +977,48 @@ export async function getDashboardStats() {
     messages_sent: Number(sentMessagesRes.rows[0]?.total || 0),
     failed_sends: Number(failedSendsRes.rows[0]?.total || 0),
   };
+}
+
+export async function createOutgoingMessage(data: {
+  ownerId: string;
+  conversationId: string;
+  telegramMessageId: string;
+  body: string;
+  senderType?: 'owner' | 'ai';
+}): Promise<Message> {
+  const sb = await supabaseCreateOutgoingMessage(data);
+  if (sb) return sb;
+
+  await initDb();
+  const db = getDbClient();
+  const messageId = `msg_${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+
+  await db.execute({
+    sql: `INSERT INTO messages (
+      id, owner_id, conversation_id, telegram_message_id, direction,
+      sender_type, body, status, ai_generated, draft_version,
+      approval_status, approved_by, approved_at, sent_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, 'outgoing', ?, ?, 'sent', ?, 1, 'approved', 'owner', ?, ?, ?, ?);`,
+    args: [
+      messageId,
+      data.ownerId,
+      data.conversationId,
+      data.telegramMessageId,
+      data.senderType || "owner",
+      data.body,
+      data.senderType === "ai" ? 1 : 0,
+      now,
+      now,
+      now,
+      now,
+    ],
+  });
+
+  await db.execute({
+    sql: `UPDATE conversations SET last_message_at = ?, updated_at = ? WHERE id = ?;`,
+    args: [now, now, data.conversationId],
+  });
+
+  return (await getDraftById(messageId))!;
 }

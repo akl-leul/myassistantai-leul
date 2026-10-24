@@ -4,10 +4,9 @@ import {
   getMessages,
   getProfile,
   getContactById,
+  createOutgoingMessage,
 } from "@/lib/db/repository";
 import { sendMessage } from "@/lib/telegram/client";
-import { getDbClient } from "@/lib/db/client";
-import crypto from "crypto";
 import { z } from "zod";
 
 const postMessageSchema = z.object({
@@ -59,44 +58,25 @@ export async function POST(
     }
 
     const profile = await getProfile();
-    const messageId = `msg_${crypto.randomUUID()}`;
-    const now = new Date().toISOString();
 
     // Deliver via Telegram
     const tgRes = await sendMessage(conversation.telegram_chat_id, body);
 
-    const db = getDbClient();
-    await db.execute({
-      sql: `INSERT INTO messages (
-        id, owner_id, conversation_id, telegram_message_id, direction,
-        sender_type, body, status, ai_generated, draft_version,
-        approval_status, approved_by, approved_at, sent_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'outgoing', 'owner', ?, 'sent', 0, 1, 'approved', 'owner', ?, ?, ?, ?);`,
-      args: [
-        messageId,
-        profile.id,
-        conversation.id,
-        String(tgRes.message_id),
-        body,
-        now,
-        now,
-        now,
-        now,
-      ],
-    });
-
-    await db.execute({
-      sql: `UPDATE conversations SET last_message_at = ?, updated_at = ? WHERE id = ?;`,
-      args: [now, now, conversation.id],
+    const sentMsg = await createOutgoingMessage({
+      ownerId: profile.id,
+      conversationId: conversation.id,
+      telegramMessageId: String(tgRes.message_id),
+      body,
+      senderType: "owner",
     });
 
     return NextResponse.json({
       ok: true,
       data: {
-        id: messageId,
+        id: sentMsg.id,
         telegram_message_id: tgRes.message_id,
         body,
-        sent_at: now,
+        sent_at: sentMsg.sent_at || new Date().toISOString(),
       },
     });
   } catch (err: unknown) {

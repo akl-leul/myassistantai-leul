@@ -1,4 +1,22 @@
 import { getDbClient, initDb } from "./client";
+import {
+  supabaseGetProfile,
+  supabaseGetAssistantSettings,
+  supabaseUpdateAssistantSettings,
+  supabaseGetTelegramIntegration,
+  supabaseUpdateTelegramIntegration,
+  supabaseGetContacts,
+  supabaseGetContactById,
+  supabaseGetContactByTelegramUsername,
+  supabaseGetContactByTelegramUser,
+  supabaseCreateContact,
+  supabaseUpdateContact,
+  supabaseDeleteContact,
+  supabaseGetOrCreateConversation,
+  supabaseGetRecentConversationHistory,
+  supabaseCreateIncomingMessage,
+  supabaseCreateAuditLog,
+} from "./supabase-repository";
 import type {
   AssistantSettings,
   Contact,
@@ -11,6 +29,9 @@ import type {
 import crypto from "crypto";
 
 export async function getProfile(): Promise<Profile> {
+  const sb = await supabaseGetProfile();
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute("SELECT * FROM profiles LIMIT 1;");
@@ -21,6 +42,9 @@ export async function getProfile(): Promise<Profile> {
 }
 
 export async function getAssistantSettings(): Promise<AssistantSettings> {
+  const sb = await supabaseGetAssistantSettings();
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute("SELECT * FROM assistant_settings LIMIT 1;");
@@ -31,6 +55,9 @@ export async function getAssistantSettings(): Promise<AssistantSettings> {
 }
 
 export async function updateAssistantSettings(updates: Partial<AssistantSettings>): Promise<AssistantSettings> {
+  const sb = await supabaseUpdateAssistantSettings(updates);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const current = await getAssistantSettings();
@@ -82,6 +109,9 @@ export async function setAssistantEnabled(enabled: boolean): Promise<AssistantSe
 }
 
 export async function getTelegramIntegration(): Promise<TelegramIntegration> {
+  const sb = await supabaseGetTelegramIntegration();
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute("SELECT * FROM telegram_integrations LIMIT 1;");
@@ -94,6 +124,9 @@ export async function getTelegramIntegration(): Promise<TelegramIntegration> {
 export async function updateTelegramIntegration(
   updates: Partial<TelegramIntegration>
 ): Promise<TelegramIntegration> {
+  const sb = await supabaseUpdateTelegramIntegration(updates);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const current = await getTelegramIntegration();
@@ -118,6 +151,9 @@ export async function updateTelegramIntegration(
 
 // Contacts
 export async function getContacts(): Promise<Contact[]> {
+  const sb = await supabaseGetContacts();
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute("SELECT * FROM contacts ORDER BY updated_at DESC;");
@@ -125,6 +161,9 @@ export async function getContacts(): Promise<Contact[]> {
 }
 
 export async function getContactById(id: string): Promise<Contact | null> {
+  const sb = await supabaseGetContactById(id);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -136,6 +175,9 @@ export async function getContactById(id: string): Promise<Contact | null> {
 }
 
 export async function getContactByTelegramUser(telegramUserId: string): Promise<Contact | null> {
+  const sb = await supabaseGetContactByTelegramUser(telegramUserId);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -147,6 +189,9 @@ export async function getContactByTelegramUser(telegramUserId: string): Promise<
 }
 
 export async function getContactByTelegramUsername(username: string): Promise<Contact | null> {
+  const sb = await supabaseGetContactByTelegramUsername(username);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const clean = username.replace(/^@/, "").toLowerCase();
@@ -172,6 +217,18 @@ export async function createContact(data: {
   communication_preferences?: string;
   notes?: string;
 }): Promise<Contact> {
+  const sb = await supabaseCreateContact(data);
+  if (sb) {
+    await createAuditLog({
+      actor_type: "owner",
+      action: "created_contact",
+      target_type: "contacts",
+      target_id: sb.id,
+      metadata: JSON.stringify({ display_name: data.display_name }),
+    });
+    return sb;
+  }
+
   await initDb();
   const db = getDbClient();
   const profile = await getProfile();
@@ -217,6 +274,9 @@ export async function createContact(data: {
 }
 
 export async function updateContact(id: string, updates: Partial<Contact>): Promise<Contact> {
+  const sb = await supabaseUpdateContact(id, updates);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const current = await getContactById(id);
@@ -265,6 +325,9 @@ export async function updateContact(id: string, updates: Partial<Contact>): Prom
 }
 
 export async function deleteContact(id: string): Promise<void> {
+  const sb = await supabaseDeleteContact(id);
+  if (sb) return;
+
   await initDb();
   const db = getDbClient();
   // Cancel pending jobs and drafts
@@ -408,6 +471,9 @@ export async function getOrCreateConversation(
   contactId: string,
   telegramChatId: string
 ): Promise<Conversation> {
+  const sb = await supabaseGetOrCreateConversation(ownerId, contactId, telegramChatId);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -443,6 +509,9 @@ export async function getMessages(conversationId: string): Promise<Message[]> {
 }
 
 export async function getRecentConversationHistory(conversationId: string, limit = 8): Promise<Message[]> {
+  const sb = await supabaseGetRecentConversationHistory(conversationId, limit);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const res = await db.execute({
@@ -522,6 +591,9 @@ export async function createIncomingMessage(data: {
   body: string;
   detectedLanguage?: string;
 }): Promise<Message> {
+  const sb = await supabaseCreateIncomingMessage(data);
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const id = `msg_${crypto.randomUUID()}`;
@@ -728,6 +800,15 @@ export async function createAuditLog(data: {
   target_id: string;
   metadata?: string;
 }): Promise<AuditLog> {
+  const sb = await supabaseCreateAuditLog({
+    actor_type: data.actor_type,
+    action: data.action,
+    target_type: data.target_type,
+    target_id: data.target_id,
+    metadata: data.metadata || "{}",
+  });
+  if (sb) return sb;
+
   await initDb();
   const db = getDbClient();
   const profile = await getProfile();

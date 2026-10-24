@@ -64,6 +64,8 @@ async def generate_ai_reply(
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
+        "HTTP-Referer": "https://github.com/akl-leul/myassistantai-leul",
+        "X-Title": "Personal AI Representative",
     }
 
     messages: List[Dict[str, str]] = [

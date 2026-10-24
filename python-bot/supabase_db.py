@@ -162,6 +162,18 @@ async def get_or_create_conversation(contact_id: str, chat_id: str) -> Dict[str,
             return r.json()[0]
         return payload
 
+async def get_recent_messages(conversation_id: str, limit: int = 6) -> List[Dict[str, Any]]:
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        r = await client.get(
+            f"{SUPABASE_URL}/rest/v1/messages?conversation_id=eq.{conversation_id}&order=created_at.desc&limit={limit}&select=direction,body",
+            headers=HEADERS,
+        )
+        if r.status_code == 200:
+            msgs = r.json()
+            msgs.reverse()
+            return msgs
+        return []
+
 async def save_message(
     conversation_id: str,
     direction: str,

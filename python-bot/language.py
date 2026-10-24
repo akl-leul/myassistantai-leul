@@ -3,11 +3,15 @@ import re
 ETHIOPIC_REGEX = re.compile(r"[\u1200-\u137F]")
 
 LATIN_AMHARIC_WORDS = {
-    "endet", "endiet", "neh", "nesh", "nachihu", "selam", "salam", "tadiya",
-    "min", "menden", "alew", "yellem", "dehna", "tiru", "betam", "eshi",
-    "ishee", "ayzohe", "ayzosh", "ahun", "ahununu", "zare", "nege", "behwala",
-    "man", "aytew", "amargna", "tchlaleh", "tchelaleh", "algebagnim", "fidel",
-    "yene", "fikir", "konjo", "gobez", "abate", "emebete", "balege", "areg"
+    "mn", "min", "menden", "mndn", "nw", "new", "newu", "nwe",
+    "endet", "endiet", "ndt", "neh", "nesh", "nachihu", "selam", "salam", "slm",
+    "tadiya", "tdya", "alew", "yellem", "dehna", "dhna", "tiru", "betam", "btam",
+    "eshi", "ishee", "shi", "ayzohe", "ayzosh", "ahun", "ahununu", "zare", "nege",
+    "behwala", "bhwala", "man", "bro", "aytew", "ayteh", "ayche", "amargna",
+    "tchlaleh", "tchelaleh", "algebagnim", "fidel", "yene", "fikir", "fkr",
+    "konjo", "gobez", "abate", "emebete", "balege", "areg", "eyeserah",
+    "eyeserash", "eyeserahu", "eyeserachu", "sera", "serah", "alenh", "alesh",
+    "alhu", "alehunign", "ante", "anchi", "kante", "kanchi", "negn", "ngn"
 }
 
 def detect_language(text: str) -> str:

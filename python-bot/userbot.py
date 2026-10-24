@@ -14,6 +14,7 @@ from supabase_db import (
     is_emergency_paused,
     set_emergency_pause,
     get_or_create_conversation,
+    get_recent_messages,
     save_message,
 )
 from ai_engine import generate_ai_reply
@@ -85,19 +86,22 @@ async def on_private_message(event):
 
     logger.info(f"⚡ Auto-replying to @{username or user_id} ({contact.get('display_name')}) in personal chat!")
 
-    # 3. Simulate realistic typing indicator
+    # 3. Get or create conversation and history from Supabase
+    conv = await get_or_create_conversation(contact["id"], str(event.chat_id))
+    history = await get_recent_messages(conv["id"], limit=6)
+
+    # 4. Simulate realistic typing indicator and generate response
     async with client.action(event.chat_id, "typing"):
         display_name = contact.get("display_name") or username or "Friend"
-        reply_text, detected_lang = await generate_ai_reply(incoming_text, display_name)
+        reply_text, detected_lang = await generate_ai_reply(incoming_text, display_name, history=history)
         await asyncio.sleep(1.2)
 
-    # 4. Send reply directly in the personal chat as Leul
+    # 5. Send reply directly in the personal chat as Leul
     sent_msg = await event.reply(reply_text)
     logger.info(f"✅ Sent personal reply to @{username or user_id} in {detected_lang}: '{reply_text}'")
 
-    # 5. Save to Supabase
+    # 6. Save to Supabase
     try:
-        conv = await get_or_create_conversation(contact["id"], str(event.chat_id))
         await save_message(conv["id"], "incoming", incoming_text, detected_lang, status="received", telegram_message_id=str(event.id))
         await save_message(conv["id"], "outgoing", reply_text, detected_lang, status="sent", telegram_message_id=str(sent_msg.id))
     except Exception as e:

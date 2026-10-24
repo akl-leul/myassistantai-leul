@@ -204,14 +204,24 @@ export async function processIncomingTelegramUpdate(update: TelegramUpdate): Pro
     // fallback
   }
 
-  const aiReply = await generateReply({
-    incomingMessage: text,
-    conversationHistory: history,
-    contactName: contact.display_name,
-    contactRelationship: contact.relationship_description,
-    languagePreference: contact.language_preference || settings.default_language,
-    personalityConfig,
-  });
+  let aiReply;
+  try {
+    aiReply = await generateReply({
+      incomingMessage: text,
+      conversationHistory: history,
+      contactName: contact.display_name,
+      contactRelationship: contact.relationship_description,
+      languagePreference: contact.language_preference || settings.default_language,
+      personalityConfig,
+    });
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    console.error("AI Generation failed:", errorMsg);
+    return {
+      handled: false,
+      detail: `AI Generation failed: ${errorMsg}`,
+    };
+  }
 
   // 9. Deliver directly in the personal chat via Telegram Business connection or bot API
   let sentTgMsgId = "";

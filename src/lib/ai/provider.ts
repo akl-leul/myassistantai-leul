@@ -20,7 +20,7 @@ export async function generateReply(input: GenerateReplyInput): Promise<ReplyDra
   const detection = detectLanguage(input.incomingMessage);
 
   if (!apiKey || apiKey.trim() === "") {
-    return generateMockReply(input, detection.detectedLanguage);
+    throw new Error("No AI API key provided. Please configure OPENAI_API_KEY or CODEX_LB_API_KEY.");
   }
 
   try {
@@ -63,7 +63,6 @@ export async function generateReply(input: GenerateReplyInput): Promise<ReplyDra
     try {
       parsed = JSON.parse(rawContent);
     } catch {
-      // Fallback if parsing fails
       parsed = { draftText: rawContent.trim() };
     }
 
@@ -74,7 +73,7 @@ export async function generateReply(input: GenerateReplyInput): Promise<ReplyDra
     const reasonForEscalation = parsed.reasonForEscalation ? String(parsed.reasonForEscalation) : null;
 
     if (!draftText) {
-      return generateMockReply(input, detection.detectedLanguage);
+      throw new Error("AI provider returned empty response.");
     }
 
     return {
@@ -87,52 +86,7 @@ export async function generateReply(input: GenerateReplyInput): Promise<ReplyDra
     };
   } catch (err: unknown) {
     const errorMessage = err instanceof Error ? err.message : String(err);
-    console.error("OpenAI generation failed, falling back to rule-based fallback:", errorMessage);
-    return generateMockReply(input, detection.detectedLanguage);
+    console.error("AI generation failed:", errorMessage);
+    throw err;
   }
-}
-
-function generateMockReply(
-  input: GenerateReplyInput,
-  lang: 'amharic_ethiopic' | 'amharic_latin' | 'english' | 'mixed'
-): ReplyDraft {
-  const msg = input.incomingMessage.toLowerCase().trim();
-
-  let draftText = "";
-  const recommendClarification = false;
-
-  if (lang === "amharic_ethiopic") {
-    if (msg.includes("እንዴት") || msg.includes("ሰላም")) {
-      draftText = `ሰላም! ደህና ነኝ፣ እንዴት ነህ? መልዕክትህ ደርሶኛል፣ በቅርቡ እመልስልሃለሁ።`;
-    } else {
-      draftText = `ሰላም! መልዕክትህ ደርሶኛል፣ አይቼ በቅርቡ አነጋግርሃለሁ።`;
-    }
-  } else if (lang === "amharic_latin") {
-    if (msg.includes("endet") || msg.includes("selam")) {
-      draftText = `Selam! Dehna negn bro, endet neh? Messagehin ayche ahununu emelsalehu!`;
-    } else if (msg.includes("tchlaleh") || msg.includes("amargna")) {
-      draftText = `Awo bro echelalehu, min nebber?`;
-    } else if (msg.includes("min new") || msg.includes("tadiya")) {
-      draftText = `Dehna new bro! Hulu salam new, ahun busy negn gin melektek derrsognal.`;
-    } else {
-      draftText = `Eshi bro, melektek derrsognal, ayche ahununu ewesdalehu!`;
-    }
-  } else if (lang === "mixed") {
-    draftText = `Selam! Thanks for reaching out. Got your message and I'll get back to you shortly.`;
-  } else {
-    if (msg.includes("hello") || msg.includes("hey") || msg.includes("hi")) {
-      draftText = `Hey there! Doing well, thank you. What's up?`;
-    } else {
-      draftText = `Got your message, will review and get back to you shortly!`;
-    }
-  }
-
-  return {
-    draftText,
-    detectedLanguage: lang,
-    confidence: 0.9,
-    recommendClarification,
-    reasonForEscalation: null,
-    provider: "mock_rule_engine",
-  };
 }

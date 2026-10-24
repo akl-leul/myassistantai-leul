@@ -90,22 +90,22 @@ async def on_private_message(event):
     conv = await get_or_create_conversation(contact["id"], str(event.chat_id))
     history = await get_recent_messages(conv["id"], limit=6)
 
-    # 4. Simulate realistic typing indicator and generate response
-    async with client.action(event.chat_id, "typing"):
-        display_name = contact.get("display_name") or username or "Friend"
-        reply_text, detected_lang = await generate_ai_reply(incoming_text, display_name, history=history)
-        await asyncio.sleep(1.2)
-
-    # 5. Send reply directly in the personal chat as Leul
-    sent_msg = await event.reply(reply_text)
-    logger.info(f"✅ Sent personal reply to @{username or user_id} in {detected_lang}: '{reply_text}'")
-
-    # 6. Save to Supabase
+    # 4. Generate response directly using AI model (Zero mock samples)
     try:
+        async with client.action(event.chat_id, "typing"):
+            display_name = contact.get("display_name") or username or "Friend"
+            reply_text, detected_lang = await generate_ai_reply(incoming_text, display_name, history=history)
+            await asyncio.sleep(1.2)
+
+        # 5. Send reply directly in the personal chat as Leul
+        sent_msg = await event.reply(reply_text)
+        logger.info(f"✅ Sent personal reply to @{username or user_id} in {detected_lang}: '{reply_text}'")
+
+        # 6. Save to Supabase
         await save_message(conv["id"], "incoming", incoming_text, detected_lang, status="received", telegram_message_id=str(event.id))
         await save_message(conv["id"], "outgoing", reply_text, detected_lang, status="sent", telegram_message_id=str(sent_msg.id))
     except Exception as e:
-        logger.warning(f"Error saving to Supabase: {e}")
+        logger.error(f"❌ AI Generation/Delivery Error: {e}")
 
 # ----------------- SAVED MESSAGES CONTROL PANEL -----------------
 # Send commands to "Saved Messages" on Telegram to manage contacts!

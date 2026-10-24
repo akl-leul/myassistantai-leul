@@ -1,12 +1,17 @@
 import os
 import json
 import logging
+from pathlib import Path
 import httpx
 from typing import Optional, List, Dict, Any
-from config import AI_BASE_URL, AI_MODEL, OPENAI_API_KEY, OWNER_NAME
+from dotenv import load_dotenv
 from language import detect_language
 
+# Ensure .env is loaded
+load_dotenv(Path(__file__).parent / ".env", override=True)
+
 logger = logging.getLogger("AIEngine")
+OWNER_NAME = os.getenv("OWNER_NAME", "Leul")
 
 SYSTEM_PROMPT = f"""You are {OWNER_NAME} replying to a friend or contact in a private, 1-on-1 personal Telegram chat.
 
@@ -24,50 +29,54 @@ CRITICAL RULES:
 OUTPUT FORMAT:
 Respond with ONLY the final conversational message to send. Do NOT wrap in quotes, tags, or markdown code blocks."""
 
+async def query_provider(
+    base_url: str,
+    model: str,
+    api_key: str,
+    messages: List[Dict[str, str]],
+    extra_headers: Optional[Dict[str, str]] = None,
+) -> Optional[str]:
+    url = f"{base_url.rstrip('/')}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.7,
+        "max_tokens": 200,
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+                reply = data["choices"][0]["message"]["content"]
+                if reply and reply.strip():
+                    return reply.strip()
+            else:
+                logger.warning(f"Provider {base_url} ({model}) returned {resp.status_code}: {resp.text[:120]}")
+    except Exception as e:
+        logger.warning(f"Provider {base_url} ({model}) error: {e}")
+    return None
+
 async def generate_ai_reply(
     incoming_text: str,
     contact_name: Optional[str] = None,
     history: Optional[List[Dict[str, str]]] = None,
 ) -> tuple[str, str]:
     """
-    Calls the AI model directly. Zero mock samples or templates.
+    Calls the AI model directly with dual-provider resilience (Gemini + OpenRouter).
+    Zero mock samples or templates.
     """
     lang = detect_language(incoming_text)
 
-    api_key = (
-        OPENAI_API_KEY
-        or os.getenv("CODEX_LB_API_KEY")
-        or os.getenv("OPENAI_API_KEY")
-        or os.getenv("GROQ_API_KEY")
-        or os.getenv("OPENROUTER_API_KEY")
-        or ""
-    ).strip()
-
-    if not api_key:
-        error_msg = "No API key configured! Please provide an active OPENAI_API_KEY, GROQ_API_KEY, or CODEX_LB_API_KEY."
-        logger.error(error_msg)
-        raise RuntimeError(error_msg)
-
-    base_url = AI_BASE_URL.rstrip("/")
-    model = AI_MODEL
-
-    if api_key.startswith("gsk_"):
-        base_url = "https://api.groq.com/openai/v1"
-        model = "llama-3.3-70b-versatile"
-    elif api_key.startswith("sk-or-"):
-        base_url = "https://openrouter.ai/api/v1"
-        model = "openai/gpt-4o-mini"
-    elif "api.openai.com" in base_url and not model.startswith("gpt-"):
-        model = "gpt-4o-mini"
-
-    url = f"{base_url}/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://github.com/akl-leul/myassistantai-leul",
-        "X-Title": "Personal AI Representative",
-    }
-
+    # Prepare message context
     messages: List[Dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPT}
     ]
@@ -79,25 +88,46 @@ async def generate_ai_reply(
 
     messages.append({"role": "user", "content": incoming_text})
 
-    payload = {
-        "model": model,
-        "messages": messages,
-        "temperature": 0.7,
-        "max_tokens": 150,
-    }
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
 
-    logger.info(f"Calling AI model '{model}' at {base_url} for message: '{incoming_text}'")
+    # Define provider priority chain
+    providers = []
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.post(url, headers=headers, json=payload)
-        if resp.status_code != 200:
-            error_detail = f"AI Provider returned HTTP {resp.status_code}: {resp.text}"
-            logger.error(error_detail)
-            raise RuntimeError(error_detail)
+    # 1. Google Gemini (Fast, highly accurate Amharic understanding)
+    if gemini_key:
+        providers.append({
+            "name": "Gemini 3.5 Flash",
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "model": "gemini-3.5-flash-lite",
+            "key": gemini_key,
+            "headers": {},
+        })
 
-        data = resp.json()
-        reply = data["choices"][0]["message"]["content"].strip()
-        if not reply:
-            raise RuntimeError("AI Provider returned an empty response.")
+    # 2. OpenRouter (GPT-4o-mini)
+    if openrouter_key and openrouter_key.startswith("sk-or-"):
+        providers.append({
+            "name": "OpenRouter (GPT-4o-mini)",
+            "url": "https://openrouter.ai/api/v1",
+            "model": "openai/gpt-4o-mini",
+            "key": openrouter_key,
+            "headers": {
+                "HTTP-Referer": "https://github.com/akl-leul/myassistantai-leul",
+                "X-Title": "Personal AI Representative",
+            },
+        })
 
-        return reply, lang
+    # Try providers in order
+    for prov in providers:
+        logger.info(f"Generating reply via {prov['name']} for: '{incoming_text}'")
+        reply = await query_provider(
+            base_url=prov["url"],
+            model=prov["model"],
+            api_key=prov["key"],
+            messages=messages,
+            extra_headers=prov["headers"],
+        )
+        if reply:
+            return reply, lang
+
+    raise RuntimeError("All AI providers failed. Please check GEMINI_API_KEY and OPENROUTER_API_KEY in .env.")

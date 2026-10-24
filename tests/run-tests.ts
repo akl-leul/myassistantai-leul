@@ -215,7 +215,7 @@ async function run() {
     });
 
     assert.strictEqual(res.handled, true);
-    assert.match(res.detail || "", /disabled|not an approved contact/);
+    assert.match(res.detail || "", /untouched|not an active|disabled|not an approved contact/);
   })();
 
   await it("verified active contact receives automatic AI reply in real time", async () => {

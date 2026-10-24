@@ -23,6 +23,16 @@ export interface TelegramMessage {
   date: number;
   chat: TelegramChat;
   text?: string;
+  business_connection_id?: string;
+}
+
+export interface TelegramBusinessConnection {
+  id: string;
+  user: TelegramUser;
+  user_chat_id: number;
+  date: number;
+  can_reply: boolean;
+  is_enabled: boolean;
 }
 
 export interface TelegramInlineKeyboardButton {
@@ -49,6 +59,9 @@ export interface TelegramUpdate {
   message?: TelegramMessage;
   edited_message?: TelegramMessage;
   callback_query?: TelegramCallbackQuery;
+  business_connection?: TelegramBusinessConnection;
+  business_message?: TelegramMessage;
+  edited_business_message?: TelegramMessage;
 }
 
 export interface TelegramWebhookInfo {

@@ -43,11 +43,13 @@ export async function sendMessage(
   chatId: string | number,
   text: string,
   options?: {
+    business_connection_id?: string;
     parse_mode?: "HTML" | "Markdown" | "MarkdownV2";
     reply_markup?: TelegramInlineKeyboardMarkup;
   }
 ): Promise<{ message_id: number }> {
   return callTelegramApi<{ message_id: number }>("sendMessage", {
+    business_connection_id: options?.business_connection_id,
     chat_id: chatId,
     text,
     parse_mode: options?.parse_mode,
@@ -92,7 +94,15 @@ export async function setWebhook(
   return callTelegramApi<boolean>("setWebhook", {
     url,
     secret_token: secretToken,
-    allowed_updates: ["message", "edited_message", "callback_query"],
+    allowed_updates: [
+      "message",
+      "edited_message",
+      "callback_query",
+      "business_connection",
+      "business_message",
+      "edited_business_message",
+      "deleted_business_messages",
+    ],
   });
 }
 
@@ -111,7 +121,15 @@ export async function getUpdates(offset = 0, limit = 100, timeout = 5): Promise<
     offset,
     limit,
     timeout,
-    allowed_updates: ["message", "edited_message", "callback_query"],
+    allowed_updates: [
+      "message",
+      "edited_message",
+      "callback_query",
+      "business_connection",
+      "business_message",
+      "edited_business_message",
+      "deleted_business_messages",
+    ],
   });
 }
 

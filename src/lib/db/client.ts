@@ -10,18 +10,28 @@ export function getDbClient(): Client {
     return clientInstance;
   }
 
-  const dbUrl = process.env.DATABASE_URL || "file:data/app.db";
+  let dbUrl = process.env.DATABASE_URL || "file:data/app.db";
+
+  // In Vercel serverless environments, local sqlite files must be in /tmp
+  if (process.env.VERCEL && dbUrl.startsWith("file:") && !dbUrl.includes("/tmp/")) {
+    dbUrl = "file:/tmp/app.db";
+  }
 
   if (dbUrl.startsWith("file:")) {
     const filePath = dbUrl.replace("file:", "");
     const dir = path.dirname(path.resolve(process.cwd(), filePath));
     if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+      } catch {
+        // ignore if directory creation fails in restricted environments
+      }
     }
   }
 
   clientInstance = createClient({
     url: dbUrl,
+    authToken: process.env.DATABASE_AUTH_TOKEN,
   });
 
   return clientInstance;

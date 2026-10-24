@@ -97,34 +97,33 @@ function generateMockReply(
   lang: 'amharic_ethiopic' | 'amharic_latin' | 'english' | 'mixed'
 ): ReplyDraft {
   const msg = input.incomingMessage.toLowerCase().trim();
-  const ownerName = input.personalityConfig?.owner_display_name || "Leul";
 
   let draftText = "";
   const recommendClarification = false;
 
   if (lang === "amharic_ethiopic") {
     if (msg.includes("እንዴት") || msg.includes("ሰላም")) {
-      draftText = `ሰላም! ደህና ነኝ፣ እንዴት ነህ? የ${ownerName} AI ረዳት ነኝ። ${ownerName} መልዕክትህን አይቶ በቅርቡ ይመልስልሃል!`;
+      draftText = `ሰላም! ደህና ነኝ፣ እንዴት ነህ? መልዕክትህ ደርሶኛል፣ በቅርቡ እመልስልሃለሁ።`;
     } else {
-      draftText = `ሰላም! መልዕክትህን ተቀብያለሁ። ${ownerName} አይቶ በቅርቡ ያነጋግርሃል።`;
+      draftText = `ሰላም! መልዕክትህ ደርሶኛል፣ አይቼ በቅርቡ አነጋግርሃለሁ።`;
     }
   } else if (lang === "amharic_latin") {
     if (msg.includes("endet") || msg.includes("selam")) {
-      draftText = `Selam! Dehna negn bro, endet neh? Yene ${ownerName} AI assistant negn. Messagehin ayto ahununu yagegnahal!`;
+      draftText = `Selam! Dehna negn bro, endet neh? Messagehin ayche ahununu emelsalehu!`;
     } else if (msg.includes("tchlaleh") || msg.includes("amargna")) {
-      draftText = `Awo emokralew! Yene ${ownerName} AI rep negn. Messagehin mastelalef echilalew.`;
+      draftText = `Awo bro echelalehu, min nebber?`;
     } else if (msg.includes("min new") || msg.includes("tadiya")) {
-      draftText = `Dehna new bro! Hulu salam new. ${ownerName} ahun busy new gin melektek derrsohal.`;
+      draftText = `Dehna new bro! Hulu salam new, ahun busy negn gin melektek derrsognal.`;
     } else {
-      draftText = `Eshi bro, melektek derrsohal. ${ownerName} ayto yagegnahal!`;
+      draftText = `Eshi bro, melektek derrsognal, ayche ahununu ewesdalehu!`;
     }
   } else if (lang === "mixed") {
-    draftText = `Selam! Thanks for reaching out. I'm ${ownerName}'s personal assistant. I've noted this and he'll follow up shortly!`;
+    draftText = `Selam! Thanks for reaching out. Got your message and I'll get back to you shortly.`;
   } else {
     if (msg.includes("hello") || msg.includes("hey") || msg.includes("hi")) {
-      draftText = `Hey there! Doing well, thank you. I'm ${ownerName}'s personal AI assistant. Let me know what you need and I'll notify him!`;
+      draftText = `Hey there! Doing well, thank you. What's up?`;
     } else {
-      draftText = `Thanks for the message! I've noted this for ${ownerName} and he will get back to you soon.`;
+      draftText = `Got your message, will review and get back to you shortly!`;
     }
   }
 

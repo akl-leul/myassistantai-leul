@@ -1,7 +1,9 @@
 import os
 import sys
+import time
 import asyncio
 import logging
+from typing import Dict, Any, Optional, List
 from telethon import TelegramClient, events
 from dotenv import load_dotenv
 
@@ -32,33 +34,119 @@ API_ID = os.getenv("TG_API_ID")
 API_HASH = os.getenv("TG_API_HASH")
 
 if not API_ID or not API_HASH:
-    print("=" * 60)
-    print("⚠️  MISSING TELEGRAM API CREDENTIALS")
-    print("To represent you in your personal chats, the userbot needs:")
-    print("1. TG_API_ID")
-    print("2. TG_API_HASH")
-    print("\nYou can get both for free in 30 seconds at: https://my.telegram.org")
-    print("=" * 60)
-    # If not set in env, prompt the user interactively
-    try:
-        raw_id = input("Enter your TG_API_ID: ").strip()
-        raw_hash = input("Enter your TG_API_HASH: ").strip()
-        if raw_id and raw_hash:
-            API_ID = int(raw_id)
-            API_HASH = raw_hash
-            # Save to .env for future runs
-            with open(".env", "a") as f:
-                f.write(f"\nTG_API_ID={API_ID}\nTG_API_HASH={API_HASH}\n")
-    except Exception:
-        pass
-
-if not API_ID or not API_HASH:
     sys.exit("Please set TG_API_ID and TG_API_HASH in python-bot/.env")
 
 API_ID = int(API_ID)
 client = TelegramClient("leul_personal_session", API_ID, API_HASH)
 
-# ----------------- PERSONAL DM HANDLER -----------------
+# ----------------- MULTI-CHAT CONCURRENCY ENGINE -----------------
+
+# Per-chat locks to prevent race conditions within the same chat
+chat_locks: Dict[int, asyncio.Lock] = {}
+
+# Pending message queues for debouncing rapid consecutive messages from the same user
+chat_pending_buffers: Dict[int, List[str]] = {}
+
+# Active contacts in-memory cache for 0ms lookup latency
+cached_contacts: List[Dict[str, Any]] = []
+last_cache_refresh = 0.0
+CACHE_TTL = 20.0  # seconds
+
+# Global concurrency semaphore (handles up to 25 parallel chats simultaneously)
+chat_semaphore = asyncio.Semaphore(25)
+
+def get_chat_lock(chat_id: int) -> asyncio.Lock:
+    if chat_id not in chat_locks:
+        chat_locks[chat_id] = asyncio.Lock()
+    return chat_locks[chat_id]
+
+async def get_active_contacts_cached() -> List[Dict[str, Any]]:
+    global cached_contacts, last_cache_refresh
+    now = time.time()
+    if now - last_cache_refresh > CACHE_TTL or not cached_contacts:
+        try:
+            cached_contacts = await get_active_contacts()
+            last_cache_refresh = now
+        except Exception as e:
+            logger.warning(f"Failed to refresh contacts cache: {e}")
+    return cached_contacts
+
+def invalidate_cache():
+    global last_cache_refresh
+    last_cache_refresh = 0.0
+
+async def resolve_active_contact(username: Optional[str], user_id: str) -> Optional[Dict[str, Any]]:
+    contacts = await get_active_contacts_cached()
+    clean_user = username.lstrip("@").lower() if username else None
+
+    for c in contacts:
+        if c.get("contact_status") != "active":
+            continue
+        c_user = c.get("telegram_username", "").lstrip("@").lower() if c.get("telegram_username") else None
+        c_id = str(c.get("telegram_user_id")) if c.get("telegram_user_id") else None
+
+        if clean_user and c_user and clean_user == c_user:
+            return c
+        if c_id and c_id == str(user_id):
+            return c
+
+    # Fallback to direct DB query if newly added
+    return await find_contact(username=username, user_id=user_id)
+
+# ----------------- PARALLEL MESSAGE PROCESSOR -----------------
+
+async def process_chat(chat_id: int, sender_username: Optional[str], sender_id: str, initial_text: str, event_id: int):
+    async with chat_semaphore:
+        lock = get_chat_lock(chat_id)
+        async with lock:
+            # 1. Check emergency pause
+            if await is_emergency_paused():
+                logger.info(f"System paused. Ignored message from {sender_username or sender_id}")
+                return
+
+            # 2. Check if contact is active
+            contact = await resolve_active_contact(sender_username, sender_id)
+            if not contact or contact.get("contact_status") != "active":
+                return
+
+            # 3. Buffer and debounce: collect rapid consecutive messages (e.g., if user sent 2-3 messages in 1.5s)
+            if chat_id not in chat_pending_buffers:
+                chat_pending_buffers[chat_id] = []
+            chat_pending_buffers[chat_id].append(initial_text)
+
+            # Wait briefly to catch any immediate follow-up message
+            await asyncio.sleep(1.5)
+
+            # Combine all buffered lines
+            lines = chat_pending_buffers.pop(chat_id, [initial_text])
+            combined_text = "\n".join(lines).strip()
+            if not combined_text:
+                return
+
+            logger.info(f"⚡ [Concurrent Worker] Processing chat {chat_id} (@{sender_username or sender_id}): '{combined_text}'")
+
+            try:
+                # 4. Fetch conversation context from Supabase in parallel
+                conv = await get_or_create_conversation(contact["id"], str(chat_id))
+                history = await get_recent_messages(conv["id"], limit=6)
+
+                # 5. Show typing action while generating response
+                async with client.action(chat_id, "typing"):
+                    display_name = contact.get("display_name") or sender_username or "Friend"
+                    reply_text, detected_lang = await generate_ai_reply(combined_text, display_name, history=history)
+
+                # 6. Send reply directly in the personal DM as Leul
+                sent_msg = await client.send_message(chat_id, reply_text)
+                logger.info(f"✅ [Sent to {sender_username or sender_id}] ({detected_lang}): '{reply_text}'")
+
+                # 7. Persist to Supabase asynchronously
+                asyncio.create_task(save_message(conv["id"], "incoming", combined_text, detected_lang, status="received", telegram_message_id=str(event_id)))
+                asyncio.create_task(save_message(conv["id"], "outgoing", reply_text, detected_lang, status="sent", telegram_message_id=str(sent_msg.id)))
+
+            except Exception as e:
+                logger.error(f"❌ Error in chat {chat_id}: {e}")
+
+# ----------------- EVENT DISPATCHER (NON-BLOCKING) -----------------
 
 @client.on(events.NewMessage(incoming=True, func=lambda e: e.is_private))
 async def on_private_message(event):
@@ -68,51 +156,25 @@ async def on_private_message(event):
 
     username = getattr(sender, "username", None)
     user_id = str(sender.id)
+    text = event.raw_text
 
-    # 1. Check emergency pause
-    if await is_emergency_paused():
-        logger.info(f"System paused. Ignored message from {username or user_id}")
+    if not text or not text.strip():
         return
 
-    # 2. Check if this sender is active in Supabase
-    contact = await find_contact(username=username, user_id=user_id)
-    if not contact or contact.get("contact_status") != "active":
-        # Untouched! Not active. Leul will reply manually.
-        return
-
-    incoming_text = event.raw_text
-    if not incoming_text or not incoming_text.strip():
-        return
-
-    logger.info(f"⚡ Auto-replying to @{username or user_id} ({contact.get('display_name')}) in personal chat!")
-
-    # 3. Get or create conversation and history from Supabase
-    conv = await get_or_create_conversation(contact["id"], str(event.chat_id))
-    history = await get_recent_messages(conv["id"], limit=6)
-
-    # 4. Generate response directly using AI model (Zero mock samples)
-    try:
-        async with client.action(event.chat_id, "typing"):
-            display_name = contact.get("display_name") or username or "Friend"
-            reply_text, detected_lang = await generate_ai_reply(incoming_text, display_name, history=history)
-            await asyncio.sleep(1.2)
-
-        # 5. Send reply directly in the personal chat as Leul
-        sent_msg = await event.reply(reply_text)
-        logger.info(f"✅ Sent personal reply to @{username or user_id} in {detected_lang}: '{reply_text}'")
-
-        # 6. Save to Supabase
-        await save_message(conv["id"], "incoming", incoming_text, detected_lang, status="received", telegram_message_id=str(event.id))
-        await save_message(conv["id"], "outgoing", reply_text, detected_lang, status="sent", telegram_message_id=str(sent_msg.id))
-    except Exception as e:
-        logger.error(f"❌ AI Generation/Delivery Error: {e}")
+    # Non-blocking parallel dispatch: Spawns an independent asyncio task per chat!
+    # Multiple different users messaging at the same time are handled concurrently!
+    asyncio.create_task(process_chat(
+        chat_id=event.chat_id,
+        sender_username=username,
+        sender_id=user_id,
+        initial_text=text,
+        event_id=event.id
+    ))
 
 # ----------------- SAVED MESSAGES CONTROL PANEL -----------------
-# Send commands to "Saved Messages" on Telegram to manage contacts!
 
 @client.on(events.NewMessage(outgoing=True, func=lambda e: e.is_private))
 async def on_saved_messages_command(event):
-    # Only respond to commands sent in Saved Messages (to yourself)
     me = await client.get_me()
     if event.chat_id != me.id:
         return
@@ -131,6 +193,7 @@ async def on_saved_messages_command(event):
         username = parts[1].lstrip("@").strip()
         name = parts[2].strip() if len(parts) > 2 else username
         c = await add_or_activate_contact(username, name)
+        invalidate_cache()
         await event.reply(f"✅ Contact **@{username}** is now **ACTIVE**! Auto-replies will trigger in your personal DM.")
 
     elif cmd == ".remove":
@@ -139,12 +202,14 @@ async def on_saved_messages_command(event):
             return
         username = parts[1].lstrip("@").strip()
         ok = await deactivate_contact(username)
+        invalidate_cache()
         await event.reply(f"🛑 Contact **@{username}** deactivated." if ok else f"⚠️ Not found: @{username}")
 
     elif cmd == ".list":
         contacts = await get_active_contacts()
+        invalidate_cache()
         if not contacts:
-            await event.reply("ℹ️ No active contacts.")
+            await event.reply("ℹ️ No active contacts in Supabase.")
             return
         lines = ["📋 **Active Auto-Reply Contacts:**"]
         for idx, c in enumerate(contacts, 1):
@@ -166,8 +231,8 @@ async def main():
     await client.start()
     me = await client.get_me()
     logger.info(f"🎉 Userbot running as: {me.first_name} (@{me.username}) [ID: {me.id}]")
-    logger.info(f"⚡ Monitoring personal DMs. Active contacts in Supabase will receive automatic replies.")
-    logger.info("Tip: You can text `.list` or `.add @username` in your Telegram 'Saved Messages' to control the bot.")
+    logger.info(f"⚡ MULTI-CHAT ENGINE ACTIVE: Ready to handle up to 25 parallel chats simultaneously!")
+    logger.info("Tip: Text `.list` or `.add @username` in your Telegram 'Saved Messages' to manage contacts.")
     await client.run_until_disconnected()
 
 if __name__ == "__main__":

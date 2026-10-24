@@ -8,6 +8,7 @@ import random
 import base64
 from typing import Dict, Any, Optional, List
 from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 from telethon.tl.functions.messages import GetStickersRequest
 from telethon.tl.types import DocumentAttributeSticker, DocumentAttributeAnimated
 from dotenv import load_dotenv
@@ -25,6 +26,7 @@ from supabase_db import (
     save_message,
 )
 from ai_engine import generate_ai_reply
+from health_server import run_health_server
 
 load_dotenv()
 
@@ -42,7 +44,9 @@ if not API_ID or not API_HASH:
     sys.exit("Please set TG_API_ID and TG_API_HASH in python-bot/.env")
 
 API_ID = int(API_ID)
-client = TelegramClient("leul_personal_session", API_ID, API_HASH)
+TG_SESSION_STRING = os.getenv("TG_SESSION_STRING", "").strip()
+session_target = StringSession(TG_SESSION_STRING) if TG_SESSION_STRING else "leul_personal_session"
+client = TelegramClient(session_target, API_ID, API_HASH)
 
 # ----------------- MEDIA & STICKER UTILITIES -----------------
 
@@ -400,6 +404,11 @@ async def on_saved_messages_command(event):
 # ----------------- MAIN -----------------
 
 async def main():
+    # 1. Start background HTTP health check server for 24/7 cloud deployments (Render, Railway, Koyeb, Docker)
+    port = int(os.getenv("PORT", "8080"))
+    await run_health_server(port)
+
+    # 2. Connect Telegram Client
     await client.start()
     me = await client.get_me()
     logger.info(f"🎉 Userbot running as: {me.first_name} (@{me.username}) [ID: {me.id}]")

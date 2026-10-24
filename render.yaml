@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: personal-ai-userbot
+    env: python
+    rootDir: python-bot
+    buildCommand: pip install -r requirements.txt
+    startCommand: python userbot.py
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: PYTHONIOENCODING
+        value: utf-8
+      - key: TG_API_ID
+        sync: false
+      - key: TG_API_HASH
+        sync: false
+      - key: TG_SESSION_STRING
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

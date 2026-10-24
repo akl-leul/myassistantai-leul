@@ -12,19 +12,27 @@ export function getDbClient(): Client {
 
   let dbUrl = process.env.DATABASE_URL || "file:data/app.db";
 
-  // In Vercel serverless environments, local sqlite files must be in /tmp
-  if (process.env.VERCEL && dbUrl.startsWith("file:") && !dbUrl.includes("/tmp/")) {
+  // In Vercel or serverless environments, /var/task is strictly read-only; use /tmp
+  const isServerless =
+    Boolean(process.env.VERCEL) ||
+    Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME) ||
+    (typeof process.cwd === "function" && process.cwd().startsWith("/var/task"));
+
+  if (isServerless && dbUrl.startsWith("file:") && !dbUrl.includes("/tmp/")) {
     dbUrl = "file:/tmp/app.db";
   }
 
   if (dbUrl.startsWith("file:")) {
-    const filePath = dbUrl.replace("file:", "");
-    const dir = path.dirname(path.resolve(process.cwd(), filePath));
-    if (!fs.existsSync(dir)) {
+    const rawPath = dbUrl.replace("file:", "");
+    if (!rawPath.startsWith("/tmp")) {
+      const dir = path.dirname(path.resolve(process.cwd(), rawPath));
       try {
-        fs.mkdirSync(dir, { recursive: true });
-      } catch {
-        // ignore if directory creation fails in restricted environments
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true });
+        }
+      } catch (err) {
+        console.warn(`[getDbClient] Cannot create directory ${dir}, redirecting to /tmp/app.db:`, err);
+        dbUrl = "file:/tmp/app.db";
       }
     }
   }

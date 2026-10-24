@@ -4,8 +4,18 @@ import { buildSystemPrompt } from "./system-prompt";
 import { detectLanguage } from "./detect-language";
 
 export async function generateReply(input: GenerateReplyInput): Promise<ReplyDraft> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  const model = process.env.AI_MODEL || "gpt-4o-mini";
+  const provider = process.env.AI_PROVIDER || "openai";
+  const model = process.env.AI_MODEL || (provider === "codexsale" ? "gpt-6-astra" : "gpt-4o-mini");
+
+  let apiKey = process.env.OPENAI_API_KEY;
+  let baseURL: string | undefined = undefined;
+
+  if (provider === "codexsale") {
+    apiKey = process.env.CODEX_LB_API_KEY || process.env.OPENAI_API_KEY;
+    baseURL = process.env.AI_BASE_URL || "https://codex.sale/v1";
+  } else if (process.env.AI_BASE_URL) {
+    baseURL = process.env.AI_BASE_URL;
+  }
 
   const detection = detectLanguage(input.incomingMessage);
 
@@ -14,7 +24,10 @@ export async function generateReply(input: GenerateReplyInput): Promise<ReplyDra
   }
 
   try {
-    const openai = new OpenAI({ apiKey });
+    const openai = new OpenAI({
+      apiKey,
+      baseURL,
+    });
     const systemPrompt = buildSystemPrompt(input);
 
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
@@ -70,7 +83,7 @@ export async function generateReply(input: GenerateReplyInput): Promise<ReplyDra
       confidence,
       reasonForEscalation,
       recommendClarification,
-      provider: `openai (${model})`,
+      provider: `${provider} (${model})`,
     };
   } catch (err: unknown) {
     const errorMessage = err instanceof Error ? err.message : String(err);

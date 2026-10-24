@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 interface HeaderProps {
   isEnabled: boolean;
   isPaused: boolean;
+  operatingMode?: string;
   botUsername?: string;
   onRefresh?: () => void;
   onSettingsChange?: () => void;
@@ -21,6 +22,7 @@ interface HeaderProps {
 export function Header({
   isEnabled,
   isPaused,
+  operatingMode = "autonomous",
   botUsername = "aileulbot",
   onRefresh,
   onSettingsChange,
@@ -91,10 +93,17 @@ export function Header({
             EMERGENCY PAUSE ACTIVE
           </span>
         ) : isEnabled ? (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            Assistant Online
-          </span>
+          operatingMode === "autonomous" ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              ⚡ Auto-Reply Active
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
+              Approval Required
+            </span>
+          )
         ) : (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-neutral-100 text-neutral-600 border border-neutral-200">
             <span className="w-2 h-2 rounded-full bg-neutral-400" />

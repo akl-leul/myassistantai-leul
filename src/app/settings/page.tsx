@@ -168,12 +168,15 @@ export default function SettingsPage() {
                 onChange={(e) => setOperatingMode(e.target.value)}
                 className="w-full p-2.5 rounded-lg border border-neutral-300 bg-white text-neutral-900 text-xs"
               >
+                <option value="autonomous">
+                  ⚡ Autonomous (Fully Automatic — AI replies immediately to active contacts without manual approval)
+                </option>
                 <option value="approval_required">
-                  Approval-Required (Every conversational reply requires explicit owner approval)
+                  🛡️ Approval-Required (Manual review and approval required for every draft)
                 </option>
               </select>
               <p className="text-[11px] text-neutral-400 mt-1">
-                Initial production release operates in Approval-Required mode only.
+                When Autonomous is selected, the AI immediately delivers replies to Telegram for contacts marked as active.
               </p>
             </div>
           </div>

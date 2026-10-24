@@ -79,9 +79,15 @@ export default function OverviewPage() {
             <h2 className="text-xl font-bold text-neutral-900 tracking-tight">
               Personal AI Representative Dashboard
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-              Approval-Required Mode
-            </span>
+            {stats?.operating_mode === "autonomous" ? (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                ⚡ Fully Automatic Mode
+              </span>
+            ) : (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                🛡️ Approval-Required Mode
+              </span>
+            )}
           </div>
           <p className="text-sm text-neutral-500 mt-1">
             Active representative for <strong className="text-neutral-800">Leul</strong> via official Telegram bot{" "}
@@ -93,7 +99,7 @@ export default function OverviewPage() {
             >
               @{stats?.bot_username || "aileulbot"}
             </a>
-            . Every reply requires explicit owner approval.
+            . {stats?.operating_mode === "autonomous" ? "Active contacts receive automatic AI replies in real time." : "Every reply requires explicit owner approval."}
           </p>
         </div>
 

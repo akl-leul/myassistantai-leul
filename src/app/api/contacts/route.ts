@@ -12,6 +12,7 @@ const createContactSchema = z.object({
   communication_preferences: z.string().optional(),
   notes: z.string().optional(),
   contact_status: z.enum(["active", "muted", "disabled", "blocked"]).optional(),
+  auto_reply_enabled: z.number().min(0).max(1).optional(),
 });
 
 export async function GET() {

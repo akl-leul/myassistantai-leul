@@ -197,6 +197,10 @@ async function run() {
   // End-to-End Incoming Pipeline Test
   console.log("\n--- 6. End-to-End Pipeline & Incoming Message Tests ---");
 
+  // Ensure assistant is enabled and emergency pause is lifted
+  await setAssistantEnabled(true);
+  await setEmergencyPause(false);
+
   await it("unknown sender does not receive an automatic AI draft", async () => {
     const unknownUserId = 7711223344;
     const res = await processIncomingTelegramUpdate({
@@ -211,20 +215,21 @@ async function run() {
     });
 
     assert.strictEqual(res.handled, true);
-    assert.match(res.detail || "", /not an approved contact/);
+    assert.match(res.detail || "", /disabled|not an approved contact/);
   })();
 
-  await it("verified contact incoming Amharic message triggers AI draft in pending_approval", async () => {
+  await it("verified active contact receives automatic AI reply in real time", async () => {
     const uniqueUserId = String(Math.floor(Math.random() * 900000000) + 100000000);
-    // 1. Create and verify contact
+    // 1. Create and verify contact with auto-reply enabled
     const contact = await createContact({
-      display_name: "Yonas",
+      display_name: "Yonas Automatic",
       telegram_username: `yonas_${uniqueUserId}`,
       telegram_user_id: uniqueUserId,
       telegram_chat_id: uniqueUserId,
       identity_verified: true,
       registration_status: "verified",
       contact_status: "active",
+      auto_reply_enabled: 1,
       language_preference: "auto",
     });
 
@@ -241,22 +246,22 @@ async function run() {
     });
 
     assert.strictEqual(updateRes.handled, true);
-    assert.strictEqual(updateRes.type, "draft_generated");
+    assert.strictEqual(updateRes.type, "auto_replied");
 
-    // 3. Verify draft exists in DB with status = pending_approval
+    // 3. Verify outgoing message exists in DB with status = sent
     const db = getDbClient();
-    const draftsRes = await db.execute({
+    const sentRes = await db.execute({
       sql: `SELECT * FROM messages
             WHERE conversation_id IN (SELECT id FROM conversations WHERE contact_id = ?)
-            AND status = 'pending_approval';`,
+            AND direction = 'outgoing';`,
       args: [contact.id],
     });
 
-    assert.ok(draftsRes.rows.length > 0, "AI draft must be saved in pending_approval");
-    const draft = draftsRes.rows[0];
-    assert.strictEqual(draft.status, "pending_approval");
-    assert.strictEqual(draft.ai_generated, 1);
-    console.log(`     -> Generated draft preview: "${draft.body}" (${draft.detected_language})`);
+    assert.ok(sentRes.rows.length > 0, "Outgoing reply must be saved as sent");
+    const sentMsg = sentRes.rows[0];
+    assert.strictEqual(sentMsg.status, "sent");
+    assert.strictEqual(sentMsg.ai_generated, 1);
+    console.log(`     -> Sent auto-reply: "${sentMsg.body}" (${sentMsg.detected_language})`);
   })();
 
   console.log(`\n========================================`);

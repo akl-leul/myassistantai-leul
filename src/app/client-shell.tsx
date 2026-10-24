@@ -8,6 +8,7 @@ export function ClientShell({ children }: { children: React.ReactNode }) {
   const [stats, setStats] = useState({
     assistant_enabled: true,
     emergency_paused: false,
+    operating_mode: "autonomous",
     bot_username: "aileulbot",
     pending_drafts: 0,
   });
@@ -21,6 +22,7 @@ export function ClientShell({ children }: { children: React.ReactNode }) {
         setStats({
           assistant_enabled: s.assistant_enabled,
           emergency_paused: s.emergency_paused,
+          operating_mode: s.operating_mode || "autonomous",
           bot_username: s.bot_username || "aileulbot",
           pending_drafts: s.pending_drafts || 0,
         });
@@ -43,6 +45,7 @@ export function ClientShell({ children }: { children: React.ReactNode }) {
         <Header
           isEnabled={stats.assistant_enabled}
           isPaused={stats.emergency_paused}
+          operatingMode={stats.operating_mode}
           botUsername={stats.bot_username}
           onRefresh={fetchStatus}
           onSettingsChange={fetchStatus}

@@ -22,6 +22,7 @@ interface ContactItem {
   registration_status: "pending" | "verified" | "rejected";
   identity_verified: number;
   contact_status: "active" | "muted" | "disabled" | "blocked";
+  auto_reply_enabled?: number;
   language_preference: string;
   relationship_description: string | null;
   notes: string | null;
@@ -40,6 +41,7 @@ export default function ContactsPage() {
   const [telegramUsername, setTelegramUsername] = useState("");
   const [relationship, setRelationship] = useState("");
   const [languagePref, setLanguagePref] = useState("auto");
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -80,6 +82,7 @@ export default function ContactsPage() {
           relationship_description: relationship.trim() || undefined,
           language_preference: languagePref,
           contact_status: "active",
+          auto_reply_enabled: autoReplyEnabled ? 1 : 0,
         }),
       });
 
@@ -90,11 +93,26 @@ export default function ContactsPage() {
       setDisplayName("");
       setTelegramUsername("");
       setRelationship("");
+      setAutoReplyEnabled(true);
       loadContacts();
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleToggleAutoReply = async (contact: ContactItem) => {
+    const nextState = contact.auto_reply_enabled === 1 ? 0 : 1;
+    try {
+      await fetch(`/api/contacts/${contact.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ auto_reply_enabled: nextState }),
+      });
+      loadContacts();
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -177,6 +195,7 @@ export default function ContactsPage() {
                   <th className="px-5 py-3">Contact</th>
                   <th className="px-4 py-3">Telegram Username / ID</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Auto-Reply</th>
                   <th className="px-4 py-3">Language Preference</th>
                   <th className="px-4 py-3">Relationship</th>
                   <th className="px-4 py-3 text-right">Actions</th>
@@ -224,6 +243,26 @@ export default function ContactsPage() {
                           Pending Registration
                         </span>
                       )}
+                    </td>
+
+                    <td className="px-4 py-4">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAutoReply(contact)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
+                          contact.auto_reply_enabled === 1
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                            : "bg-neutral-100 text-neutral-600 border-neutral-200 hover:bg-neutral-200"
+                        }`}
+                        title="Click to toggle automatic AI replies for this contact"
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            contact.auto_reply_enabled === 1 ? "bg-emerald-500 animate-pulse" : "bg-neutral-400"
+                          }`}
+                        />
+                        <span>{contact.auto_reply_enabled === 1 ? "⚡ Auto ON" : "⏸️ Manual"}</span>
+                      </button>
                     </td>
 
                     <td className="px-4 py-4">
@@ -324,6 +363,20 @@ export default function ContactsPage() {
                   <option value="english">🇬🇧 English</option>
                   <option value="mixed">🌐 Mixed (Amharic & English)</option>
                 </select>
+              </div>
+
+              <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoReplyEnabled}
+                    onChange={(e) => setAutoReplyEnabled(e.target.checked)}
+                    className="mt-0.5 rounded text-neutral-900 focus:ring-0"
+                  />
+                  <span className="text-neutral-800 leading-tight">
+                    <strong>Enable Automatic AI Replies:</strong> Replies to this user will be sent automatically to Telegram without waiting for approval.
+                  </span>
+                </label>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-neutral-100">

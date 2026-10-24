@@ -2,6 +2,8 @@ import {
   createAiDraft,
   createContact,
   createIncomingMessage,
+  createAuditLog,
+  updateContact,
   getAssistantSettings,
   getContactByTelegramUser,
   getContactByTelegramUsername,
@@ -11,6 +13,8 @@ import {
   isTelegramUpdateProcessed,
   verifyAndConsumeRegistrationToken,
 } from "../db/repository";
+import { getDbClient } from "../db/client";
+import crypto from "crypto";
 import {
   answerCallbackQuery,
   editMessageText,
@@ -181,25 +185,37 @@ export async function processIncomingTelegramUpdate(update: TelegramUpdate): Pro
     contact = await getContactByTelegramUsername(senderUser.username);
   }
 
-  // If sender is completely unknown or not verified, do NOT generate replies
-  if (!contact || contact.identity_verified === 0 || contact.contact_status !== "active") {
-    // Record contact as pending if not in DB
-    if (!contact) {
-      const displayName = senderUser.first_name + (senderUser.last_name ? ` ${senderUser.last_name}` : "");
-      await createContact({
-        display_name: displayName,
-        telegram_username: senderUser.username,
-        telegram_user_id: senderId,
-        telegram_chat_id: chatId,
-        registration_status: "pending",
-        identity_verified: false,
-        contact_status: "disabled",
-      });
-    }
+  // If found by username, bind Telegram user ID and chat ID automatically
+  if (contact && (!contact.telegram_user_id || contact.telegram_user_id !== senderId)) {
+    await updateContact(contact.id, {
+      telegram_user_id: senderId,
+      telegram_chat_id: chatId,
+      identity_verified: 1,
+    });
+    contact = (await getContactByTelegramUser(senderId)) || contact;
+  }
 
+  // If contact is not yet registered, auto-register as active in autonomous mode
+  const settings = await getAssistantSettings();
+  if (!contact) {
+    const displayName = senderUser.first_name + (senderUser.last_name ? ` ${senderUser.last_name}` : "");
+    contact = await createContact({
+      display_name: displayName,
+      telegram_username: senderUser.username,
+      telegram_user_id: senderId,
+      telegram_chat_id: chatId,
+      registration_status: "verified",
+      identity_verified: true,
+      contact_status: "active",
+      auto_reply_enabled: 1,
+    });
+  }
+
+  // If contact has been explicitly disabled or muted, do not send
+  if (contact.contact_status !== "active") {
     return {
       handled: true,
-      detail: "Sender is not an approved contact. Reply draft generation bypassed.",
+      detail: `Contact ${contact.display_name} is ${contact.contact_status}. Automatic replies bypassed.`,
     };
   }
 
@@ -217,8 +233,7 @@ export async function processIncomingTelegramUpdate(update: TelegramUpdate): Pro
     detectedLanguage: langDetection.detectedLanguage,
   });
 
-  // 7. Check Global Assistant Settings
-  const settings = await getAssistantSettings();
+  // 7. Check Global Assistant Settings (Emergency Pause / Master Disabled)
   if (settings.is_enabled === 0 || settings.emergency_paused === 1) {
     return {
       handled: true,
@@ -226,7 +241,7 @@ export async function processIncomingTelegramUpdate(update: TelegramUpdate): Pro
     };
   }
 
-  // 8. Generate Proposed AI Draft
+  // 8. Generate Proposed AI Reply
   const history = await getRecentConversationHistory(conversation.id);
   let personalityConfig = undefined;
   try {
@@ -244,7 +259,87 @@ export async function processIncomingTelegramUpdate(update: TelegramUpdate): Pro
     personalityConfig,
   });
 
-  // 9. Persist Draft in 'pending_approval' status
+  // Check if Automatic Reply is Active
+  const isAutoReply =
+    settings.operating_mode === "autonomous" ||
+    (contact.auto_reply_enabled === 1 && contact.contact_status === "active");
+
+  if (isAutoReply) {
+    // 9. AUTOMATIC MODE: Deliver directly to contact on Telegram!
+    let sentTgMsgId = "";
+    try {
+      const tgSendRes = await sendMessage(chatId, aiReply.draftText);
+      sentTgMsgId = String(tgSendRes.message_id);
+    } catch (sendErr: unknown) {
+      console.error("Auto-reply delivery error:", sendErr);
+    }
+
+    // Persist as sent message in DB
+    const db = getDbClient();
+    const msgId = `msg_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+
+    await db.execute({
+      sql: `INSERT INTO messages (
+        id, owner_id, conversation_id, telegram_message_id, direction, sender_type,
+        body, detected_language, status, ai_generated, draft_version, approval_status,
+        approved_by, approved_at, sent_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'outgoing', 'ai', ?, ?, 'sent', 1, 1, 'approved', 'ai_autonomous', ?, ?, ?, ?);`,
+      args: [
+        msgId,
+        profile.id,
+        conversation.id,
+        sentTgMsgId || null,
+        aiReply.draftText,
+        aiReply.detectedLanguage,
+        now,
+        now,
+        now,
+        now,
+      ],
+    });
+
+    await db.execute({
+      sql: `UPDATE conversations SET last_message_at = ?, updated_at = ? WHERE id = ?;`,
+      args: [now, now, conversation.id],
+    });
+
+    await createAuditLog({
+      actor_type: "ai",
+      action: "autonomous_reply_sent",
+      target_type: "messages",
+      target_id: msgId,
+      metadata: JSON.stringify({
+        contact: contact.display_name,
+        telegram_message_id: sentTgMsgId,
+        language: aiReply.detectedLanguage,
+      }),
+    });
+
+    // Notify owner on Telegram in real time so Leul sees what was replied automatically!
+    const ownerChatId = process.env.TELEGRAM_OWNER_CHAT_ID;
+    if (ownerChatId) {
+      const contactLabel = contact.telegram_username ? `@${contact.telegram_username}` : contact.display_name;
+      const alertText = `⚡ *Auto-Replied to ${contactLabel}*
+🌐 *Language:* ${aiReply.detectedLanguage}
+
+📩 *Their Message:*
+"${text}"
+
+🤖 *Sent Response:*
+"${aiReply.draftText}"`;
+
+      sendMessage(ownerChatId, alertText, { parse_mode: "Markdown" }).catch(() => {});
+    }
+
+    return {
+      handled: true,
+      type: "auto_replied",
+      detail: `Auto-replied to ${contact.display_name} in ${aiReply.detectedLanguage}`,
+    };
+  }
+
+  // Fallback: If operating_mode is manual approval_required
   const draft = await createAiDraft({
     ownerId: profile.id,
     conversationId: conversation.id,
@@ -252,7 +347,6 @@ export async function processIncomingTelegramUpdate(update: TelegramUpdate): Pro
     detectedLanguage: aiReply.detectedLanguage,
   });
 
-  // 10. Dispatch interactive Telegram notification to the owner
   await sendApprovalNotificationToOwner({
     draftId: draft.id,
     contactName: contact.display_name,

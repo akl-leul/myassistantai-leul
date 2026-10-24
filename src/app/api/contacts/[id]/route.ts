@@ -10,6 +10,7 @@ const updateContactSchema = z.object({
   registration_status: z.enum(["pending", "verified", "rejected"]).optional(),
   identity_verified: z.number().optional(),
   contact_status: z.enum(["active", "muted", "disabled", "blocked"]).optional(),
+  auto_reply_enabled: z.number().min(0).max(1).optional(),
   language_preference: z.enum(["auto", "amharic_ethiopic", "amharic_latin", "english", "mixed"]).optional(),
   relationship_description: z.string().optional(),
   communication_preferences: z.string().optional(),

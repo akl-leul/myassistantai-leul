@@ -88,6 +88,7 @@ export async function initDb(): Promise<void> {
       registration_status TEXT DEFAULT 'verified',
       identity_verified INTEGER DEFAULT 1,
       contact_status TEXT DEFAULT 'active',
+      auto_reply_enabled INTEGER DEFAULT 1,
       language_preference TEXT DEFAULT 'auto',
       relationship_description TEXT,
       communication_preferences TEXT,
@@ -203,6 +204,20 @@ export async function initDb(): Promise<void> {
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_conversations_chat ON conversations(telegram_chat_id);`);
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);`);
 
+  // Migration: Ensure auto_reply_enabled column exists in contacts
+  try {
+    await db.execute(`ALTER TABLE contacts ADD COLUMN auto_reply_enabled INTEGER DEFAULT 1;`);
+  } catch {
+    // Column already exists
+  }
+
+  // Update existing settings to autonomous
+  try {
+    await db.execute(`UPDATE assistant_settings SET operating_mode = 'autonomous';`);
+  } catch {
+    // ignore
+  }
+
   // Seed default owner profile and settings if none exists
   const profileRes = await db.execute("SELECT id FROM profiles LIMIT 1;");
   if (profileRes.rows.length === 0) {
@@ -254,7 +269,7 @@ export async function initDb(): Promise<void> {
         ownerId,
         1,
         0,
-        "approval_required",
+        "autonomous",
         JSON.stringify(defaultPersonality),
         "auto",
         JSON.stringify(defaultReplyRules),

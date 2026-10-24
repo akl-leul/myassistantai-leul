@@ -166,6 +166,7 @@ export async function createContact(data: {
   registration_status?: 'pending' | 'verified' | 'rejected';
   identity_verified?: boolean;
   contact_status?: 'active' | 'muted' | 'disabled' | 'blocked';
+  auto_reply_enabled?: boolean | number;
   language_preference?: 'auto' | 'amharic_ethiopic' | 'amharic_latin' | 'english' | 'mixed';
   relationship_description?: string;
   communication_preferences?: string;
@@ -176,13 +177,14 @@ export async function createContact(data: {
   const profile = await getProfile();
   const id = `contact_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
+  const autoReply = data.auto_reply_enabled !== undefined ? (data.auto_reply_enabled ? 1 : 0) : 1;
 
   await db.execute({
     sql: `INSERT INTO contacts (
       id, owner_id, display_name, telegram_username, telegram_user_id, telegram_chat_id,
-      registration_status, identity_verified, contact_status, language_preference,
+      registration_status, identity_verified, contact_status, auto_reply_enabled, language_preference,
       relationship_description, communication_preferences, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     args: [
       id,
       profile.id,
@@ -193,6 +195,7 @@ export async function createContact(data: {
       data.registration_status || "pending",
       data.identity_verified ? 1 : 0,
       data.contact_status || "active",
+      autoReply,
       data.language_preference || "auto",
       data.relationship_description || null,
       data.communication_preferences || null,
@@ -207,7 +210,7 @@ export async function createContact(data: {
     action: "created_contact",
     target_type: "contacts",
     target_id: id,
-    metadata: JSON.stringify({ display_name: data.display_name }),
+    metadata: JSON.stringify({ display_name: data.display_name, auto_reply_enabled: autoReply }),
   });
 
   return (await getContactById(id))!;
@@ -226,6 +229,7 @@ export async function updateContact(id: string, updates: Partial<Contact>): Prom
   const registrationStatus = updates.registration_status !== undefined ? updates.registration_status : current.registration_status;
   const identityVerified = updates.identity_verified !== undefined ? updates.identity_verified : current.identity_verified;
   const contactStatus = updates.contact_status !== undefined ? updates.contact_status : current.contact_status;
+  const autoReplyEnabled = updates.auto_reply_enabled !== undefined ? updates.auto_reply_enabled : (current.auto_reply_enabled ?? 1);
   const languagePreference = updates.language_preference !== undefined ? updates.language_preference : current.language_preference;
   const relationshipDescription = updates.relationship_description !== undefined ? updates.relationship_description : current.relationship_description;
   const communicationPreferences = updates.communication_preferences !== undefined ? updates.communication_preferences : current.communication_preferences;
@@ -235,8 +239,9 @@ export async function updateContact(id: string, updates: Partial<Contact>): Prom
   await db.execute({
     sql: `UPDATE contacts
           SET display_name = ?, telegram_username = ?, telegram_user_id = ?, telegram_chat_id = ?,
-              registration_status = ?, identity_verified = ?, contact_status = ?, language_preference = ?,
-              relationship_description = ?, communication_preferences = ?, notes = ?, updated_at = ?
+              registration_status = ?, identity_verified = ?, contact_status = ?, auto_reply_enabled = ?,
+              language_preference = ?, relationship_description = ?, communication_preferences = ?,
+              notes = ?, updated_at = ?
           WHERE id = ?;`,
     args: [
       displayName,
@@ -246,6 +251,7 @@ export async function updateContact(id: string, updates: Partial<Contact>): Prom
       registrationStatus,
       identityVerified,
       contactStatus,
+      autoReplyEnabled,
       languagePreference,
       relationshipDescription,
       communicationPreferences,

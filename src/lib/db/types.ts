@@ -84,6 +84,7 @@ export interface Contact {
   registration_status: ContactRegistrationStatus;
   identity_verified: number; // 1 or 0
   contact_status: ContactStatus;
+  auto_reply_enabled: number; // 1 or 0
   language_preference: LanguagePreference;
   relationship_description: string | null;
   communication_preferences: string | null;

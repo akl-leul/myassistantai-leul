@@ -187,3 +187,5 @@ npm test
    `https://t.me/aileulbot?start=<SECURE_TOKEN>`
 4. Send the link to your contact on Telegram.
 5. When they click Start, the bot securely binds their numeric Telegram ID to the contact and activates them for AI-assisted communication!
+#   m y a s s i s t a n t a i - l e u l  
+ 

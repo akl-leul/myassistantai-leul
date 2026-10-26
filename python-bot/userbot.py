@@ -163,13 +163,18 @@ def get_chat_lock(chat_id: int) -> asyncio.Lock:
         chat_locks[chat_id] = asyncio.Lock()
     return chat_locks[chat_id]
 
-async def get_active_contacts_cached() -> List[Dict[str, Any]]:
+async def get_active_contacts_cached(force_refresh: bool = False) -> List[Dict[str, Any]]:
     global cached_contacts, last_cache_refresh
     now = time.time()
-    if now - last_cache_refresh > CACHE_TTL or not cached_contacts:
+    if force_refresh or now - last_cache_refresh > CACHE_TTL or not cached_contacts:
         try:
-            cached_contacts = await get_active_contacts()
-            last_cache_refresh = now
+            fresh = await get_active_contacts()
+            if fresh:
+                cached_contacts = fresh
+                last_cache_refresh = now
+            elif not cached_contacts:
+                cached_contacts = []
+                last_cache_refresh = now
         except Exception as e:
             logger.warning(f"Failed to refresh contacts cache: {e}")
     return cached_contacts
@@ -362,44 +367,48 @@ async def on_saved_messages_command(event):
     parts = text.split(maxsplit=2)
     cmd = parts[0].lower()
 
-    if cmd == ".add":
-        if len(parts) < 2:
-            await event.reply("⚠️ Usage: `.add @username [Display Name]`")
-            return
-        username = parts[1].lstrip("@").strip()
-        name = parts[2].strip() if len(parts) > 2 else username
-        c = await add_or_activate_contact(username, name)
-        invalidate_cache()
-        await event.reply(f"✅ Contact **@{username}** is now **ACTIVE**! Auto-replies will trigger in your personal DM.")
+    try:
+        if cmd == ".add":
+            if len(parts) < 2:
+                await event.reply("⚠️ Usage: `.add @username [Display Name]`")
+                return
+            username = parts[1].lstrip("@").strip()
+            name = parts[2].strip() if len(parts) > 2 else username
+            c = await add_or_activate_contact(username, name)
+            invalidate_cache()
+            await event.reply(f"✅ Contact **@{username}** is now **ACTIVE**! Auto-replies will trigger in your personal DM.")
 
-    elif cmd == ".remove":
-        if len(parts) < 2:
-            await event.reply("⚠️ Usage: `.remove @username`")
-            return
-        username = parts[1].lstrip("@").strip()
-        ok = await deactivate_contact(username)
-        invalidate_cache()
-        await event.reply(f"🛑 Contact **@{username}** deactivated." if ok else f"⚠️ Not found: @{username}")
+        elif cmd == ".remove":
+            if len(parts) < 2:
+                await event.reply("⚠️ Usage: `.remove @username`")
+                return
+            username = parts[1].lstrip("@").strip()
+            ok = await deactivate_contact(username)
+            invalidate_cache()
+            await event.reply(f"🛑 Contact **@{username}** deactivated." if ok else f"⚠️ Not found: @{username}")
 
-    elif cmd == ".list":
-        contacts = await get_active_contacts()
-        invalidate_cache()
-        if not contacts:
-            await event.reply("ℹ️ No active contacts in Supabase.")
-            return
-        lines = ["📋 **Active Auto-Reply Contacts:**"]
-        for idx, c in enumerate(contacts, 1):
-            u = f"@{c.get('telegram_username')}" if c.get('telegram_username') else "No username"
-            lines.append(f"{idx}. **{c.get('display_name')}** ({u})")
-        await event.reply("\n".join(lines))
+        elif cmd == ".list":
+            contacts = await get_active_contacts_cached(force_refresh=True)
+            if not contacts:
+                await event.reply("ℹ️ No active contacts in Supabase (or connection timeout). Text `.add @username` to add one.")
+                return
+            lines = ["📋 **Active Auto-Reply Contacts:**"]
+            for idx, c in enumerate(contacts, 1):
+                u = f"@{c.get('telegram_username')}" if c.get('telegram_username') else "No username"
+                lines.append(f"{idx}. **{c.get('display_name')}** ({u})")
+            await event.reply("\n".join(lines))
 
-    elif cmd == ".pause":
-        await set_emergency_pause(True)
-        await event.reply("🔴 Auto-replies **PAUSED**.")
+        elif cmd == ".pause":
+            await set_emergency_pause(True)
+            await event.reply("🔴 Auto-replies **PAUSED**.")
 
-    elif cmd == ".resume":
-        await set_emergency_pause(False)
-        await event.reply("🟢 Auto-replies **RESUMED**.")
+        elif cmd == ".resume":
+            await set_emergency_pause(False)
+            await event.reply("🟢 Auto-replies **RESUMED**.")
+
+    except Exception as e:
+        logger.error(f"Error executing command '{text}': {e}", exc_info=True)
+        await event.reply(f"⚠️ Network error while executing command. Please try again in a few seconds.")
 
 # ----------------- MAIN -----------------
 

@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+import asyncio
 from pathlib import Path
 import httpx
 from typing import Optional, List, Dict, Any
@@ -35,12 +36,24 @@ MEDIA & RICH EMOTIONS (STICKERS, PHOTOS, GIFS, EMOJIS):
 OUTPUT FORMAT:
 Respond with ONLY the final conversational message, sticker tag, or GIF tag to send. Do NOT wrap in quotes, tags, or markdown code blocks."""
 
+_ai_client: Optional[httpx.AsyncClient] = None
+
+def get_ai_client() -> httpx.AsyncClient:
+    global _ai_client
+    if _ai_client is None or _ai_client.is_closed:
+        _ai_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(connect=25.0, read=40.0, write=25.0, pool=20.0),
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=20, keepalive_expiry=45.0),
+        )
+    return _ai_client
+
 async def query_provider(
     base_url: str,
     model: str,
     api_key: str,
     messages: List[Dict[str, Any]],
     extra_headers: Optional[Dict[str, str]] = None,
+    max_retries: int = 2,
 ) -> Optional[str]:
     url = f"{base_url.rstrip('/')}/chat/completions"
     headers = {
@@ -57,8 +70,9 @@ async def query_provider(
         "max_tokens": 200,
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+    client = get_ai_client()
+    for attempt in range(max_retries + 1):
+        try:
             resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code == 200:
                 data = resp.json()
@@ -67,8 +81,14 @@ async def query_provider(
                     return reply.strip()
             else:
                 logger.warning(f"Provider {base_url} ({model}) returned {resp.status_code}: {resp.text[:120]}")
-    except Exception as e:
-        logger.warning(f"Provider {base_url} ({model}) error: {e}")
+        except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+            logger.warning(f"Provider {base_url} ({model}) network hiccup (attempt {attempt + 1}/{max_retries + 1}): {exc}")
+            if attempt < max_retries:
+                await asyncio.sleep(1.0 * (attempt + 1))
+        except Exception as e:
+            logger.warning(f"Provider {base_url} ({model}) error: {e}")
+            if attempt < max_retries:
+                await asyncio.sleep(1.0)
     return None
 
 async def generate_ai_reply(
@@ -125,6 +145,13 @@ async def generate_ai_reply(
             "name": "Gemini 3.5 Flash",
             "url": "https://generativelanguage.googleapis.com/v1beta/openai",
             "model": "gemini-3.5-flash-lite",
+            "key": gemini_key,
+            "headers": {},
+        })
+        providers.append({
+            "name": "Gemini 3.8 Flash (Fallback)",
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "model": "gemini-3.8-flash",
             "key": gemini_key,
             "headers": {},
         })
